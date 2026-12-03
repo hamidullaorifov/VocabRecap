@@ -1,0 +1,5 @@
+# Personal words and progress, created on first run
+vocabrecap.db*
+
+node_modules/
+*.log

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VocabRecap</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <strong class="brand">VocabRecap</strong>
+    <nav aria-label="Main">
+      <button data-view="today">Today</button>
+      <button data-view="words">Words</button>
+      <button data-view="import">Import</button>
+    </nav>
+  </header>
+  <main id="main"></main>
+  <p id="notice" role="status"></p>
+  <script src="core.js"></script>
+  <script src="xlsx.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
