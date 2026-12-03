@@ -13,6 +13,8 @@ let failed = false;   // the last save failed, so the words on screen are newer 
 let queue = Promise.resolve(); // one request at a time, in order
 const channel = new BroadcastChannel(KEY); // tells other tabs about saves
 
+class SignedOut extends Error {} // only the hosted version has a password
+
 function adopt(data) {
   state = data.state;
   revision = data.revision;
@@ -20,6 +22,7 @@ function adopt(data) {
 
 async function fetchState() {
   const res = await fetch('/api/state');
+  if (res.status === 401) throw new SignedOut();
   if (!res.ok) throw new Error(`Server answered ${res.status}`);
   return res.json();
 }
@@ -41,17 +44,20 @@ async function push() {
       adopt(await res.json());
       failed = false;
       renderIfIdle();
-      say('Your words were changed in another tab, so the last change here was not saved. Please repeat it.');
+      say('Your words were changed in another tab or on another device, so the last change here was not saved. Please repeat it.');
       return false;
     }
+    if (res.status === 401) throw new SignedOut();
     if (!res.ok) throw new Error(`Server answered ${res.status}`);
     revision = (await res.json()).revision;
     failed = false;
     channel.postMessage('saved');
     return true;
-  } catch {
+  } catch (e) {
     failed = true;
-    say('Could not save. Check that the VocabRecap server is running, and keep this page open.');
+    say(e instanceof SignedOut
+      ? 'Not saved: you are signed out. Sign in from another tab, then carry on here to save.'
+      : 'Could not save. Check your connection or the VocabRecap server, and keep this page open.');
     return false;
   }
 }
@@ -391,7 +397,7 @@ function importView() {
     result,
     h('div', { class: 'row' }, button),
     h('h2', {}, 'Backup'),
-    h('p', { class: 'muted' }, 'Words are saved in the file vocabrecap.db in the app folder. Download a backup now and then, or to move to another device.'),
+    h('p', { class: 'muted' }, 'Download a backup now and then, or to move to another device.'),
     h('div', { class: 'row' },
       h('button', { disabled: !state.cards.length, onclick: download }, 'Download backup'),
       h('label', {}, 'Restore', h('input', { type: 'file', accept: '.json', onchange: restore }))),
@@ -437,33 +443,57 @@ function fileView() {
   ];
 }
 
+function loginView() {
+  const input = h('input', { type: 'password', 'aria-label': 'Password', autocomplete: 'current-password', 'data-focus': '' });
+  const submit = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: input.value }),
+      });
+      if (res.ok) location.reload();
+      else say(res.status === 401 ? 'Wrong password.' : 'Could not sign in. Check the server settings.');
+    } catch { say('Could not sign in. Check your connection.'); }
+  };
+  return [h('h1', {}, 'Sign in'),
+    h('form', { class: 'row', onsubmit: submit }, input, h('button', { class: 'primary' }, 'Sign in'))];
+}
+
 async function begin() {
   if (location.protocol === 'file:') { main.replaceChildren(...fileView().filter(Boolean)); return; }
   try {
     adopt(await fetchState());
-  } catch {
+  } catch (e) {
+    if (e instanceof SignedOut) {
+      main.replaceChildren(...loginView());
+      main.querySelector('[data-focus]').focus();
+      return;
+    }
     main.replaceChildren(h('h1', {}, 'Could not load your words'),
-      h('p', {}, 'Check that the VocabRecap server is running, then reload this page.'));
+      h('p', {}, 'Check your connection or the VocabRecap server, then reload this page.'));
     return;
   }
   document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => go(b.dataset.view)));
 
-  // Pick up changes from another tab, unless this one has changes of its own to save.
-  channel.addEventListener('message', () => {
+  // Pick up changes from another tab or device, unless this one has changes of its own to save.
+  const refresh = () => {
     queue = queue.then(async () => {
       if (pending || failed) return;
       try {
         const data = await fetchState();
-        if (pending) return;
+        if (pending || data.revision === revision) return;
         adopt(data);
         renderIfIdle();
       } catch { /* the next save reports it */ }
     });
-  });
+  };
+  channel.addEventListener('message', refresh);
 
   // Refresh counts when the app is left open overnight.
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !session && view === 'today') render();
+    if (document.hidden) return;
+    if (!session && view === 'today') render();
+    refresh();
   });
 
   addEventListener('beforeunload', (e) => { if (pending || failed) e.preventDefault(); });

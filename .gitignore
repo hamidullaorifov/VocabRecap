@@ -3,3 +3,8 @@ vocabrecap.db*
 
 node_modules/
 *.log
+
+.env*
+!.env.example
+.vercel/
+/public/
